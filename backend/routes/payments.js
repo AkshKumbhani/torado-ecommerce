@@ -13,8 +13,8 @@ import {
 } from '../services/emailService.js';
 import { sendWhatsAppOrderConfirmation } from '../services/whatsappService.js';
 const router = Router();
-const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID || 'rzp_test_ToSrGTcWCONzuH';
-const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || 'ucyG7kyunsTa5aWx6LbKGeKn';
+const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID || '';
+const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || '';
 const gateway = () => (RAZORPAY_KEY_ID && RAZORPAY_KEY_SECRET) ? new Razorpay({ key_id: RAZORPAY_KEY_ID, key_secret: RAZORPAY_KEY_SECRET }) : null;
 
 router.get('/razorpay/key', async (_req, res) => {
