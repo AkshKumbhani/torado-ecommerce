@@ -951,7 +951,7 @@ export const sendWelcomeEmail = async ({
 export const sendPasswordResetEmail = async ({
   to,
   customerName = 'Aksh Kumbhani',
-  resetCode = '123456',
+  resetCode = '',
   resetUrl = `${DEFAULT_STORE_URL}/#login`,
 }) => {
   const bodyHtml = `
