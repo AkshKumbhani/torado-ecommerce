@@ -1,12 +1,19 @@
+import dotenv from 'dotenv';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import nodemailer from 'nodemailer';
 import { generateOrderInvoicePdf } from './invoicePdfService.js';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: path.resolve(__dirname, '../.env') });
+dotenv.config();
+
+const smtpUser = process.env.SMTP_USER || process.env.EMAIL_USER || '';
+const smtpPass = process.env.SMTP_PASSWORD || process.env.EMAIL_PASSWORD || '';
+
 export const transporter = nodemailer.createTransport({
   service: 'gmail',
-  auth: {
-    user: 'akshkumbhani2@gmail.com',
-    pass: 'ncsxyuivqjtqondf',
-  },
+  auth: smtpUser && smtpPass ? { user: smtpUser, pass: smtpPass } : undefined,
   tls: {
     rejectUnauthorized: false
   }
@@ -197,6 +204,10 @@ const buildEmailHtml = (bodyHtml, theme = STATUS_THEMES.default) => `
 const sendMail = async ({ to, subject, html, text, attachments = [] }) => {
   if (!to || (typeof to === 'string' && !to.includes('@'))) {
     console.warn('[emailService] Invalid recipient:', to);
+    return false;
+  }
+  if (!smtpUser || !smtpPass) {
+    console.warn('[emailService] SMTP credentials missing in environment; skipping email send.');
     return false;
   }
   try {
