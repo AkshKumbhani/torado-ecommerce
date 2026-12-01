@@ -1,5 +1,6 @@
 // Shiprocket / Delhivery Logistics integration module for Torado
 import { query } from '../src/db.js';
+import { sendOrderShippedEmail } from './emailService.js';
 
 export const shipOrderWithCourier = async (orderId, courierOption = 'Shiprocket') => {
   try {
@@ -13,6 +14,15 @@ export const shipOrderWithCourier = async (orderId, courierOption = 'Shiprocket'
       "UPDATE orders SET status = 'shipped', courier_name = ?, awb_code = ? WHERE id = ?",
       [courier, awbCode, orderId]
     );
+
+    // Send automatic Order Shipped email with AWB tracking code
+    sendOrderShippedEmail({
+      to: order.customer_email || 'akshkumbhani9@gmail.com',
+      customerName: order.customer_name || 'Aksh Kumbhani',
+      order: { ...order, status: 'shipped' },
+      courierName: courier,
+      trackingNumber: awbCode,
+    }).catch(console.error);
 
     // Auto add notification for admin
     await query("INSERT INTO notifications(type, title, body) VALUES('order', ?, ?)", [

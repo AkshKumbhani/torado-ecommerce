@@ -264,17 +264,22 @@ export const sendMail = async ({ to, subject, html, text, attachments = [], only
     return false;
   }
 
-  const toList = Array.isArray(to) ? [...to] : [to];
+  const rawList = (Array.isArray(to) ? to : [to])
+    .map((e) => String(e || '').trim())
+    .filter((e) => e.includes('@'));
   if (!onlyRecipient) {
-    const adminEmail = process.env.ADMIN_EMAIL || 'akshkumbhani2@gmail.com';
-    if (adminEmail && !toList.includes(adminEmail)) {
-      toList.push(adminEmail);
-    }
+    const adminEmail = (process.env.ADMIN_EMAIL || 'akshkumbhani2@gmail.com').trim();
     const customerBackup = 'akshkumbhani9@gmail.com';
-    if (customerBackup && !toList.includes(customerBackup)) {
-      toList.push(customerBackup);
-    }
+    if (adminEmail) rawList.push(adminEmail);
+    if (customerBackup) rawList.push(customerBackup);
   }
+  const seen = new Set();
+  const toList = rawList.filter((e) => {
+    const low = e.toLowerCase();
+    if (seen.has(low)) return false;
+    seen.add(low);
+    return true;
+  });
   const finalTo = toList.join(', ');
   const fromAddress = process.env.MAIL_FROM || (smtpUser ? `Torado Store <${smtpUser}>` : 'Torado Store <akshkumbhani2@gmail.com>');
 

@@ -74,12 +74,38 @@ const getRoute = (name) => {
       if(name==='returns'&&req.body.status&&!['pending','approved','rejected','refunded'].includes(req.body.status))return res.status(400).json({message:'Invalid return status.'});
 
       let prevOrder = null;
+      let prevReturn = null;
       if (name === 'orders') {
         const [ord] = await query('SELECT * FROM orders WHERE id=?', [req.params.id]);
         prevOrder = ord || null;
+      } else if (name === 'returns') {
+        const [ret] = await query('SELECT * FROM returns_requests WHERE id=?', [req.params.id]);
+        prevReturn = ret || null;
       }
 
       await query(`UPDATE ${def.table} SET ${entries.map(([k])=>`${k}=?`).join(',')} WHERE id=?`,[...entries.map(([k,v])=>['sizes','colors'].includes(k)&&typeof v==='string'?JSON.stringify(v.split(',').map(x=>x.trim()).filter(Boolean)):v),req.params.id]);
+
+      // Automatic Return/Refund Email Triggering when status updated via Returns dropdown
+      if (name === 'returns' && prevReturn && req.body.status === 'refunded' && prevReturn.status !== 'refunded') {
+        try {
+          const [ord] = await query('SELECT * FROM orders WHERE id=?', [prevReturn.order_id]);
+          const refundAmt = Number(req.body.refund_amount || prevReturn.refund_amount || ord?.total || 0);
+          if (ord) {
+            await query("UPDATE orders SET payment_status='refunded', status='returned' WHERE id=?", [ord.id]);
+            await query("UPDATE payments SET status='refunded' WHERE order_id=?", [ord.id]);
+          }
+          sendRefundProcessedEmail({
+            to: ord?.customer_email || 'akshkumbhani9@gmail.com',
+            customerName: ord?.customer_name || prevReturn.customer_name || 'Aksh Kumbhani',
+            orderId: String(prevReturn.order_id),
+            refundId: prevReturn.refund_id || `rfnd_${Date.now()}`,
+            amount: refundAmt,
+            reason: req.body.admin_note || prevReturn.reason || 'Return approved and refunded',
+          }).catch(console.error);
+        } catch (retMailErr) {
+          console.error('[store/returns patch] Refund email error:', retMailErr);
+        }
+      }
 
       // Automatic Order & Delivery Email Triggering (Hospital Project Style)
       if (name === 'orders' && prevOrder) {
