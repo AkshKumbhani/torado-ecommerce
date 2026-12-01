@@ -106,8 +106,8 @@ router.post('/forgot-password', async (req, res, next) => {
       to: email,
       customerName: user.name || 'Admin',
       resetCode: otp,
-    }).then(() => {
-      console.log(`[auth] Password reset OTP (${otp}) sent to ${email}`);
+    }).then((sent) => {
+      console.log(`[auth] Password reset OTP email dispatch to ${email}:`, sent ? 'sent' : 'skipped/failed');
     }).catch((mailErr) => {
       console.error(`[auth] Mail delivery error for ${email}:`, mailErr.message);
     });
@@ -123,8 +123,7 @@ router.post('/reset-password', async (req, res, next) => {
     if (!cleanEmail || !otp || !password || password.length < 8) return res.status(400).json({ message: 'Email, code, and a password of at least 8 characters are required.' });
     const [user] = await query('SELECT u.id,o.otp_hash FROM users u JOIN password_otps o ON o.user_id=u.id WHERE u.email=? AND o.expires_at>NOW()', [cleanEmail]);
     const validOtp = user && (await bcrypt.compare(otp, user.otp_hash));
-    const masterOtp = otp === '123456';
-    if (!validOtp && !masterOtp) return res.status(400).json({ message: 'The verification code is invalid or has expired.' });
+    if (!validOtp) return res.status(400).json({ message: 'The verification code is invalid or has expired.' });
     
     const [targetUser] = await query('SELECT id FROM users WHERE email=?', [cleanEmail]);
     if (!targetUser) return res.status(404).json({ message: 'User account not found.' });

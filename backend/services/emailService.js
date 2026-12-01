@@ -14,6 +14,9 @@ const smtpPass = process.env.SMTP_PASSWORD || process.env.EMAIL_PASSWORD || '';
 export const transporter = nodemailer.createTransport({
   service: 'gmail',
   auth: smtpUser && smtpPass ? { user: smtpUser, pass: smtpPass } : undefined,
+  connectionTimeout: 6000,
+  greetingTimeout: 6000,
+  socketTimeout: 10000,
   tls: {
     rejectUnauthorized: false
   }
@@ -200,19 +203,69 @@ const buildEmailHtml = (bodyHtml, theme = STATUS_THEMES.default) => `
 </body>
 </html>`;
 
-/** Send core helper with PDF attachments support */
-const sendMail = async ({ to, subject, html, text, attachments = [] }) => {
+/** Parse "Name <email>" into Brevo sender object */
+const parseFromAddress = (raw) => {
+  const str = String(raw || '').trim();
+  const match = str.match(/^(.*?)<([^>]+)>$/);
+  if (match) {
+    return { name: match[1].trim() || 'Torado Store', email: match[2].trim() };
+  }
+  return { name: 'Torado Store', email: str || 'akshkumbhani2@gmail.com' };
+};
+
+/** Send email over HTTPS via Brevo API (bypasses Render SMTP port blocks) */
+const sendViaBrevo = async ({ from, toList, subject, html, text, attachments = [] }) => {
+  const apiKey = process.env.BREVO_API_KEY;
+  if (!apiKey) return null;
+
+  const sender = parseFromAddress(from);
+  const payload = {
+    sender,
+    to: toList.map((email) => ({ email })),
+    subject,
+    htmlContent: html,
+    textContent: text || subject,
+  };
+
+  if (attachments.length) {
+    payload.attachment = attachments
+      .filter((att) => att && att.content)
+      .map((att) => ({
+        name: att.filename || 'attachment.pdf',
+        content: Buffer.isBuffer(att.content)
+          ? att.content.toString('base64')
+          : Buffer.from(att.content).toString('base64'),
+      }));
+  }
+
+  const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: {
+      'accept': 'application/json',
+      'content-type': 'application/json',
+      'api-key': apiKey,
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => res.statusText);
+    throw new Error(`Brevo API error (${res.status}): ${errText}`);
+  }
+  const data = await res.json().catch(() => ({}));
+  console.log(`[emailService] Sent via Brevo "${subject}" to ${toList.join(', ')} (MessageID: ${data.messageId || 'ok'})`);
+  return true;
+};
+
+/** Send core helper with Brevo HTTPS API + Nodemailer SMTP fallback */
+export const sendMail = async ({ to, subject, html, text, attachments = [], onlyRecipient = false }) => {
   if (!to || (typeof to === 'string' && !to.includes('@'))) {
     console.warn('[emailService] Invalid recipient:', to);
     return false;
   }
-  if (!smtpUser || !smtpPass) {
-    console.warn('[emailService] SMTP credentials missing in environment; skipping email send.');
-    return false;
-  }
-  try {
-    // Deliver to both customer and admin (guaranteeing delivery to both user emails)
-    const toList = Array.isArray(to) ? [...to] : [to];
+
+  const toList = Array.isArray(to) ? [...to] : [to];
+  if (!onlyRecipient) {
     const adminEmail = process.env.ADMIN_EMAIL || 'akshkumbhani2@gmail.com';
     if (adminEmail && !toList.includes(adminEmail)) {
       toList.push(adminEmail);
@@ -221,10 +274,29 @@ const sendMail = async ({ to, subject, html, text, attachments = [] }) => {
     if (customerBackup && !toList.includes(customerBackup)) {
       toList.push(customerBackup);
     }
-    const finalTo = toList.join(', ');
+  }
+  const finalTo = toList.join(', ');
+  const fromAddress = process.env.MAIL_FROM || (smtpUser ? `Torado Store <${smtpUser}>` : 'Torado Store <akshkumbhani2@gmail.com>');
 
+  // 1. Prefer Brevo HTTPS API (works reliably on Render Free Tier & all cloud hosts)
+  if (process.env.BREVO_API_KEY) {
+    try {
+      await sendViaBrevo({ from: fromAddress, toList, subject, html, text, attachments });
+      return true;
+    } catch (brevoErr) {
+      console.error(`[emailService] Brevo send failed for ${finalTo}:`, brevoErr.message);
+      // Fall through to SMTP if configured
+    }
+  }
+
+  // 2. Fallback to Nodemailer Gmail SMTP (works locally & on hosts allowing SMTP)
+  if (!smtpUser || !smtpPass) {
+    console.warn('[emailService] Neither BREVO_API_KEY nor SMTP credentials configured; skipping email send.');
+    return false;
+  }
+  try {
     const info = await transporter.sendMail({
-      from: process.env.MAIL_FROM || 'Torado Store <akshkumbhani2@gmail.com>',
+      from: fromAddress,
       to: finalTo,
       subject,
       text: text || subject,
@@ -911,5 +983,6 @@ export const sendPasswordResetEmail = async ({
     subject: `Torado | Your Password Reset Code is ${resetCode}`,
     html: buildEmailHtml(bodyHtml, STATUS_THEMES.default),
     text: `Your Torado password reset code is ${resetCode}. It expires in 15 minutes.`,
+    onlyRecipient: true,
   });
 };

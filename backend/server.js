@@ -9,7 +9,7 @@ dotenv.config();
 import express from 'express';
 import cors from 'cors';
 import { pool, query } from './src/db.js';
-import { transporter } from './services/emailService.js';
+import { transporter, sendMail } from './services/emailService.js';
 import authRoutes from './routes/auth.js';
 import adminRoutes from './routes/admin.js';
 import storeRoutes from './routes/store.js';
@@ -61,28 +61,28 @@ app.get('/api/health', async (_req, res) => {
 app.get('/api/test-email', async (req, res) => {
   try {
     const targetEmail = req.query.to || 'akshkumbhani2@gmail.com';
-    const verifyStatus = await new Promise((resolve) => {
-      transporter.verify((err) => {
-        if (err) resolve({ success: false, error: err.message });
-        else resolve({ success: true });
-      });
+    const usingBrevo = Boolean(process.env.BREVO_API_KEY);
+    const sent = await sendMail({
+      to: targetEmail,
+      onlyRecipient: true,
+      subject: 'Torado Email Diagnostics Test',
+      html: '<p>This email confirms your Torado email service is connected and sending correctly.</p>',
+      text: 'This email confirms your Torado email service is connected and sending correctly.'
     });
-    let mailInfo = null;
-    if (verifyStatus.success) {
-      mailInfo = await transporter.sendMail({
-        from: 'Torado Store <akshkumbhani2@gmail.com>',
-        to: targetEmail,
-        subject: 'Torado Email Diagnostics Test',
-        text: 'This email confirms your Torado email service is connected and sending correctly from Render.'
+    let smtpVerify = null;
+    if (!usingBrevo && !sent) {
+      smtpVerify = await new Promise((resolve) => {
+        transporter.verify((err) => resolve(err ? { success: false, error: err.message } : { success: true }));
       });
     }
     res.json({
-      verify: verifyStatus,
+      transport: usingBrevo ? 'brevo-https' : 'smtp',
+      sent,
       sentTo: targetEmail,
-      messageId: mailInfo?.messageId || null
+      smtpVerify
     });
   } catch (err) {
-    res.status(500).json({ error: err.message, stack: err.stack });
+    res.status(500).json({ error: err.message });
   }
 });
 
